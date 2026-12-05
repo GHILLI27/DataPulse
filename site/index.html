@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DataPulse · Freshness guarantees for public datasets</title>
+<meta name="description" content="Data providers stake GEN on how often their dataset is updated. GenLayer validators check the live source and the contract settles the result.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Cpath d='M3 17h7l3-8 5 15 3-7h8' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="#feeds" data-tab="feeds">
+      <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0f766e"/><path d="M3 17h7l3-8 5 15 3-7h8" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>DataPulse</span>
+    </a>
+    <nav id="tabs" aria-label="Sections">
+      <button data-tab="feeds" class="on">Feeds</button>
+      <button data-tab="register">Register</button>
+      <button data-tab="mine">My feeds</button>
+      <button data-tab="audits">Audit log</button>
+      <button data-tab="about">How it works</button>
+    </nav>
+    <div class="right">
+      <div id="netswitch" class="seg" role="group" aria-label="Network">
+        <button data-net="test">Test</button>
+        <button data-net="live">Live</button>
+      </div>
+      <button id="connectBtn" class="btn primary">Connect wallet</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+<section id="tab-feeds" class="tab-page on">
+  <div class="hero">
+    <h1>Hold data providers to their update promise.</h1>
+    <p>A provider stakes GEN on a cadence, for example “this dataset changes at least every 7 days”. GenLayer validators read the live source and agree on its timestamp. The contract, not a model, decides if the promise was kept.</p>
+    <div class="stats">
+      <div><b id="st-active">–</b><span>Active feeds</span></div>
+      <div><b id="st-audits">–</b><span>Audits run</span></div>
+      <div><b id="st-breaches">–</b><span>Breaches penalised</span></div>
+      <div><b id="st-verified">–</b><span>Owner verified</span></div>
+    </div>
+    <p id="contractInfo" class="meta"></p>
+  </div>
+  <div class="toolbar">
+    <input id="q" type="search" placeholder="Search by name or source" aria-label="Search feeds">
+    <select id="filter" aria-label="Filter feeds">
+      <option value="all">All feeds</option>
+      <option value="active">Active only</option>
+      <option value="verified">Owner verified</option>
+    </select>
+    <button id="reload" class="btn">Refresh</button>
+  </div>
+  <div id="feedList" class="grid"></div>
+</section>
+
+<section id="tab-register" class="tab-page">
+  <h2>Register a feed</h2>
+  <p class="lead">Promise how often a public source is updated, and back the promise with a stake. You can only be penalised for time after the feed is activated.</p>
+  <div class="card form">
+    <label>Feed name<input id="f-name" maxlength="80" placeholder="e.g. CPython repository activity"></label>
+    <label>Source URL<input id="f-url" maxlength="300" placeholder="https://api.github.com/repos/python/cpython"></label>
+    <label>Timestamp field in the source<input id="f-field" maxlength="64" placeholder="pushed_at"></label>
+    <label>Promise: updated at least every
+      <div class="row">
+        <input id="f-cad" type="number" min="1" step="1" value="7">
+        <select id="f-unit"><option value="60">minutes</option><option value="3600">hours</option><option value="86400" selected>days</option></select>
+      </div>
+    </label>
+    <p id="rg-stake" class="meta"></p>
+    <p id="f-err" class="err" hidden></p>
+    <div class="row">
+      <button id="f-submit" class="btn primary">Register and lock stake</button>
+      <button id="f-example" class="btn" type="button">Fill an example</button>
+    </div>
+    <ol class="steps">
+      <li><b>Register</b>: locks your stake. The feed is pending.</li>
+      <li><b>Activate</b> (My feeds): validators must be able to read a valid timestamp, otherwise it stays pending.</li>
+      <li><b>Verify owner</b> (optional): proves the dataset is yours and makes the feed eligible for ranking.</li>
+    </ol>
+  </div>
+</section>
+
+<section id="tab-mine" class="tab-page">
+  <h2>My feeds</h2>
+  <div id="mineGate" class="card" hidden><p>Connect your wallet to see and manage your feeds.</p></div>
+  <div id="creditBox" class="card credit" hidden>
+    <div><b id="creditAmt">0</b> GEN<span class="meta"> available to withdraw (rewards from audits and returned stakes)</span></div>
+    <button id="withdrawBtn" class="btn primary">Withdraw</button>
+  </div>
+  <div id="mineList" class="grid"></div>
+</section>
+
+<section id="tab-audits" class="tab-page">
+  <h2>Audit log</h2>
+  <p class="lead">Every audit is stored on-chain. Anyone except the feed owner can run one.</p>
+  <div id="auditList" class="card list"></div>
+</section>
+
+<section id="tab-about" class="tab-page">
+  <h2>How it works</h2>
+  <div class="grid two">
+    <div class="card"><h3>1 · Promise</h3><p>A provider names a public source, the timestamp field inside it, and a cadence. They lock a stake behind the promise.</p></div>
+    <div class="card"><h3>2 · Check</h3><p>Anyone except the provider can audit. Validators fetch the live source and must agree on one number: the timestamp. No model opinion is involved.</p></div>
+    <div class="card"><h3>3 · Settle</h3><p>The contract computes the age and the verdict. A stale feed loses part of its stake to the auditor, once per missed cadence and never twice for the same miss.</p></div>
+    <div class="card"><h3>4 · Reputation</h3><p>Feeds whose owner proved control of the dataset, and that have at least 3 scored audits, are ranked by reliability.</p></div>
+  </div>
+  <h3 class="sp">Verdicts</h3>
+  <div class="card list">
+    <div class="li"><span class="badge b-green">FRESH</span><p>The source was updated within the promised cadence (plus grace).</p></div>
+    <div class="li"><span class="badge b-red">STALE</span><p>The source is older than promised. A penalty applies for each whole cadence missed since activation.</p></div>
+    <div class="li"><span class="badge b-gray">UNREADABLE</span><p>Validators could not read a valid timestamp. No penalty and no reward.</p></div>
+    <div class="li"><span class="badge b-gray">INVALID FUTURE</span><p>The timestamp is more than a day ahead of the chain clock. No penalty and no reward.</p></div>
+  </div>
+  <h3 class="sp">Known limits</h3>
+  <div class="card">
+    <ul class="plain">
+      <li>A timestamp proves the source was touched, not that the data is good. For GitHub use <code>pushed_at</code>, not <code>updated_at</code>, which also changes when someone stars the repository.</li>
+      <li>The first string value of the chosen field is used. Prefer sources that return a single record.</li>
+      <li>Sites that block automated readers produce UNREADABLE, which is safe but gives no verdict.</li>
+      <li>Without the owner marker, a feed is only a promise by a wallet, not proof that the wallet controls the dataset.</li>
+    </ul>
+  </div>
+</section>
+
+</main>
+
+<footer class="wrap foot">
+  <span>DataPulse · built on GenLayer</span>
+  <a id="repoLink" href="#" target="_blank" rel="noopener">Source code</a>
+</footer>
+
+<div id="walletModal" class="modal" hidden>
+  <div class="sheet"><h3>Choose a wallet</h3><div id="walletChoices"></div><button id="closeModal" class="btn">Cancel</button></div>
+</div>
+<div id="detailModal" class="modal" hidden>
+  <div class="sheet wide"><div id="detailBody"></div><button id="closeDetail" class="btn">Close</button></div>
+</div>
+<div id="toasts" aria-live="polite"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
