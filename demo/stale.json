@@ -1,0 +1,5 @@
+{
+  "name": "DataPulse demo dataset (intentionally stale)",
+  "description": "A demo source whose timestamp never changes, so any audit with a cadence under five years finds it stale.",
+  "last_updated": "2021-01-01T00:00:00Z"
+}
