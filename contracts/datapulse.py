@@ -16,7 +16,9 @@ import calendar
 #    of the timestamp field. No model opinion is involved.
 # 3. Anyone except the provider can audit a feed. The CONTRACT computes the age
 #    and the verdict (FRESH / STALE). A stale feed loses part of its stake to
-#    the auditor, once per missed cadence, never twice for the same miss.
+#    the auditor, once per missed cadence, never twice for the same miss, and
+#    never for time before the promise existed (a feed registered while already
+#    stale gets one full cadence before the first penalty).
 # 4. Unreadable sources, malformed timestamps and timestamps from the future are
 #    UNREADABLE / INVALID: no penalty, no reward.
 # 5. A provider can prove it controls the dataset by placing
@@ -350,7 +352,11 @@ class DataPulse(gl.Contract):
             else:
                 result = "STALE"
                 f["streak"] = 0
-                missed = (age - int(self.grace)) // cadence
+                # Misses are counted only for time the promise actually existed:
+                # never more units than whole cadences elapsed since activation.
+                missed_src = (age - int(self.grace)) // cadence
+                missed_live = max(0, (now - int(f["activated_at"])) // cadence)
+                missed = min(missed_src, missed_live)
                 done = int(f["pen_units"]) if int(f["pen_for"]) == ts else 0
                 units = min(max(missed - done, 0), MAX_UNITS_PER_AUDIT)
                 if units > 0:

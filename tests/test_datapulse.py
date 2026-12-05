@@ -101,7 +101,7 @@ def test_fresh_audit():
 
 def test_stale_audit_slashes_to_auditor():
     c = setup(cadence=DAY, ts_age=3 * DAY)      # 3 days old, cadence 1 day -> 3 missed, but capped per audit
-    a = audit(c)
+    a = audit(c, gap=3 * DAY + 1)
     unit = G * 25 // 100
     assert a["result"] == "STALE" and int(a["penalty"]) == 3 * unit
     f = feed(c)
@@ -110,14 +110,14 @@ def test_stale_audit_slashes_to_auditor():
 
 def test_same_miss_never_penalised_twice():
     c = setup(cadence=DAY, ts_age=DAY + 100)     # 1 missed cadence
-    a1 = audit(c); a2 = audit(c); a3 = audit(c, AUD2)
+    a1 = audit(c, gap=DAY + 1); a2 = audit(c); a3 = audit(c, AUD2)
     unit = G * 25 // 100
     assert int(a1["penalty"]) == unit and a2["penalty"] == "0" and a3["penalty"] == "0"
     assert a2["result"] == "STALE" and feed(c)["breaches"] == 1 and credit(c, AUD) == unit and credit(c, AUD2) == 0
 
 def test_escalation_after_another_missed_cadence():
     c = setup(cadence=DAY, ts_age=DAY + 100)
-    a1 = audit(c)
+    a1 = audit(c, gap=DAY + 1)
     T[0] += DAY                                   # one more full cadence passes, source still not updated
     a2 = audit(c, AUD, 0)
     unit = G * 25 // 100
@@ -125,7 +125,7 @@ def test_escalation_after_another_missed_cadence():
 
 def test_new_update_resets_episode():
     c = setup(cadence=DAY, ts_age=DAY + 100)
-    audit(c)
+    audit(c, gap=DAY + 1)
     web[URL] = page(T[0] - 60)                    # provider updates
     a = audit(c)
     assert a["result"] == "FRESH" and feed(c)["streak"] == 1
@@ -138,7 +138,7 @@ def test_grace_period():
     c = setup(cadence=DAY, ts_age=DAY + 1800, grace=3600)
     assert audit(c)["result"] == "FRESH"
     c = setup(cadence=DAY, ts_age=DAY + 7200, grace=3600)
-    a = audit(c); assert a["result"] == "STALE" and int(a["penalty"]) == G * 25 // 100
+    a = audit(c, gap=DAY + 1); assert a["result"] == "STALE" and int(a["penalty"]) == G * 25 // 100
 
 def test_unreadable_audit_no_penalty():
     for bad in (RuntimeError("timeout"), "", "404: NOT_FOUND", '{"pushed_at": "2026-13-45T99:99:99Z"}'):
@@ -172,7 +172,7 @@ def test_owner_verification_and_ranking():
 
 def test_depleted_stake_stops_audits():
     c = setup(cadence=DAY, ts_age=30 * DAY)
-    audit(c)                                                                    # 3 units = 75%
+    audit(c, gap=3 * DAY + 1)                                                   # 3 units = 75%
     T[0] += 5 * DAY; act(AUD); c.audit("F1")                                    # more units, stake runs out
     f = feed(c)
     assert f["status"] == "DEPLETED" and int(f["stake"]) == 0
@@ -192,7 +192,7 @@ def test_exit_and_withdraw():
     act(OWNER); raises(lambda: c.withdraw(), "Nothing to withdraw")
 
 def test_payout_accounting_balances():
-    c = setup(cadence=DAY, ts_age=2 * DAY); audit(c)
+    c = setup(cadence=DAY, ts_age=2 * DAY); audit(c, gap=2 * DAY + 1)
     cfg = J(c.get_config())
     f = feed(c)
     assert int(cfg["total_credits"]) + int(f["stake"]) == G
@@ -217,6 +217,24 @@ def test_field_extraction():
     assert e('{"pushed_at": 5, "x": {"pushed_at" : "Y"}}', "pushed_at") == "Y"
     assert e('{"pushed_at":"A\\"B"}', "pushed_at") == ""
     assert e("no json here", "pushed_at") == ""
+
+def test_registered_while_stale_gets_one_cadence_before_first_penalty():
+    c = setup(cadence=DAY, ts_age=5 * 365 * DAY)               # source already stale at registration
+    a = audit(c)
+    assert a["result"] == "STALE" and a["penalty"] == "0" and feed(c)["breaches"] == 0
+    a = audit(c, gap=DAY)                                      # one full cadence after activation
+    assert int(a["penalty"]) == G * 25 // 100 and feed(c)["breaches"] == 1
+
+def test_audit_spam_cannot_drain_faster_than_time_passes():
+    c = setup(cadence=120, ts_age=5 * 365 * DAY)
+    start = T[0]
+    for i in range(60):                                        # one audit every 61 s, ~1 hour
+        if feed(c)["status"] != "ACTIVE": break
+        audit(c)
+    elapsed_units = (T[0] - start) // 120
+    unit = G * 25 // 100
+    assert int(feed(c)["slashed_total"]) <= unit * elapsed_units
+    assert int(feed(c)["slashed_total"]) > 0
 
 if __name__ == "__main__":
     n = 0

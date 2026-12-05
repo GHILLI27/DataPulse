@@ -15,14 +15,14 @@ against the live source, and that the contract (not a model) judges.
 | Activate | Validators read the source and must agree on one epoch-seconds number. Unreadable source or invalid timestamp: the feed is not activated. |
 | Verify owner (optional) | The provider puts `datapulse-owner=<wallet>` inside the source. Validators confirm it. Only owner-verified feeds are ranked. |
 | Audit | Anyone except the provider audits. Validators agree on the timestamp; **the contract computes the age and the verdict**. |
-| Slash | A stale feed loses `slash_pct`% of its original stake per missed cadence, paid to the auditor. At most 3 units per audit. The same miss is never charged twice. |
+| Slash | A stale feed loses `slash_pct`% of its original stake per missed cadence, paid to the auditor. At most 3 units per audit. The same miss is never charged twice, and misses only count for time after the feed was activated (a feed registered while already stale gets one full cadence first). |
 | Exit | The provider requests exit, audits stay open during a waiting window, then the remaining stake is returned. |
 
 ## Why it is safe
 - The only thing validators decide is a number (the source timestamp), with strict equality. The verdict is arithmetic in the contract, so there is no model opinion to argue about.
 - Unreadable pages, malformed timestamps and timestamps more than a day in the future are `UNREADABLE` / `INVALID_FUTURE`: no penalty and no reward.
 - The provider cannot audit its own feed.
-- One penalty per missed cadence per timestamp. Spamming audits cannot drain a stake; a new update resets the episode.
+- Slashing is bounded by time: total units never exceed the whole cadences elapsed since activation, so spamming audits cannot drain a stake faster than time passes. A new source update resets the episode.
 - Reputation farming is blocked: a feed only reaches the leaderboard after the owner marker is proven inside the source, and after at least 3 scored audits.
 - Payouts are pull-based (`withdraw()`); the balance is zeroed before the transfer. Tests check that credits plus remaining stake always equal the original stake.
 
@@ -40,11 +40,11 @@ against the live source, and that the contract (not a model) judges.
 
 ## Tests
 `python3 tests/test_datapulse.py` runs the contract against a local stand-in for the GenLayer
-runtime (web pages are scripted, the transaction clock is controlled). 18 tests cover
+runtime (web pages are scripted, the transaction clock is controlled). 20 tests cover
 activation, registration limits, fresh and stale audits, double-penalty protection,
 escalation, grace, unreadable and future timestamps, owner proof, depletion, exit,
 withdrawal accounting, timestamp parsing and field extraction. The tests were also
-checked by deliberately breaking the contract six ways; each break was caught.
+checked by deliberately breaking the contract; each break was caught. One design flaw (over-slashing of a feed registered while already stale) was found during the first Studio run and fixed; a test now guards it.
 
 ## Studio test plan (to be run)
 | Case | Steward point | Expected | Result |
@@ -52,8 +52,8 @@ checked by deliberately breaking the contract six ways; each break was caught.
 | T1 register + activate on a live source | live data read | `ACTIVE`, `last_updated` stored | pending |
 | T2 activate on a missing page | failed retrieval | stays `PENDING` | pending |
 | T3 audit the live source (other wallet) | fresh verdict | `FRESH`, no penalty | pending |
-| T4 audit `demo/stale.json` | stale verdict | `STALE`, stake slashed to auditor | pending |
-| T5 audit `demo/stale.json` again | no double penalty | `STALE`, penalty 0 | pending |
+| T4 audit a stale source after one cadence has passed | stale verdict | `STALE`, stake slashed to auditor | pending |
+| T5 audit the same feed again within one cadence | no double penalty | `STALE`, penalty 0 | pending |
 | T6 `verify_owner` with the marker in the source | ownership proof | `owner_verified` true | pending |
 
 ## Files
