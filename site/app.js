@@ -129,21 +129,81 @@ async function quoteFees(call) {
   return { distribution: q.distribution, messageAllocations: q.messageAllocations, feeValue: q.feeValue };
 }
 
+// Circular timer shown while a transaction runs. It counts up 0:01, 0:02, ... once the
+// validators start working (they usually need 1 to 3 minutes).
+const Prog = (() => {
+  const EXPECTED = 180, C = 2 * Math.PI * 54;
+  let timer = null, t0 = 0;
+  const ORDER = ["fee", "wallet", "validators", "done"];
+  const fmt = (s) => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  const ring = () => $("ringWrap");
+  const bar = () => $("ringBar");
+  function steps(cur) {
+    document.querySelectorAll("#txSteps li").forEach((li) => {
+      const i = ORDER.indexOf(li.dataset.s);
+      li.classList.toggle("done", i < cur);
+      li.classList.toggle("on", i === cur);
+    });
+  }
+  function stop() { if (timer) clearInterval(timer); timer = null; }
+  function tick() {
+    const s = Math.floor((Date.now() - t0) / 1000);
+    $("ringTime").textContent = fmt(s);
+    bar().style.strokeDashoffset = String(C * (1 - Math.min(1, s / EXPECTED)));
+    const over = s > EXPECTED;
+    $("ringSub").textContent = over ? "taking longer than usual" : "of about 3:00";
+    ring().classList.toggle("over", over);
+  }
+  return {
+    open(title) {
+      stop();
+      bar().style.strokeDasharray = String(C);
+      bar().style.strokeDashoffset = String(C);
+      ring().className = "ringwrap wait";
+      $("ringTime").textContent = "…"; $("ringSub").textContent = "getting ready";
+      $("txTitle").textContent = title; $("txMsg").textContent = ""; $("txClose").hidden = true;
+      steps(0); $("txOverlay").hidden = false;
+    },
+    stage(name) {
+      steps(ORDER.indexOf(name));
+      if (name === "validators") {
+        ring().className = "ringwrap";
+        t0 = Date.now(); tick(); stop(); timer = setInterval(tick, 1000);
+      }
+    },
+    done(msg) {
+      stop(); steps(4); ring().className = "ringwrap ok";
+      bar().style.strokeDashoffset = "0";
+      $("ringTime").textContent = "✓"; $("ringSub").textContent = "done"; $("txMsg").textContent = msg || "";
+      return new Promise((r) => setTimeout(() => { $("txOverlay").hidden = true; r(); }, 1500));
+    },
+    fail(msg) {
+      stop(); ring().className = "ringwrap bad";
+      bar().style.strokeDashoffset = "0";
+      $("ringTime").textContent = "✕"; $("ringSub").textContent = "failed"; $("txMsg").textContent = msg;
+      $("txClose").hidden = false;
+    },
+  };
+})();
+$("txClose").onclick = () => ($("txOverlay").hidden = true);
+
 // One place for every write: shows each stage of the transaction lifecycle.
 async function write(fn, args, valueWei, label, btn) {
   if (!ready()) return false;
   if (!state.client) { openWalletModal(); return false; }
   if (state.busy) { toast("Another transaction is in progress.", "err"); return false; }
   state.busy = true;
-  const t = toast(`<span class="spin"></span>${esc(label)}: calculating the network fee…`, "", 0);
   if (btn) btn.disabled = true;
+  Prog.open(label);
   try {
     await ensureChain(state.provider);
     const call = { address: addr(), functionName: fn, args, value: valueWei || 0n };
+    Prog.stage("fee");
     const fees = await quoteFees(call);
-    t.innerHTML = `<span class="spin"></span>${esc(label)}: confirm in your wallet…`;
+    Prog.stage("wallet");
     const hash = await state.client.writeContract({ ...call, fees });
-    t.innerHTML = `<span class="spin"></span>${esc(label)}: submitted <span class="mono">${esc(short(String(hash)))}</span>. Validators are working (1 to 3 min)…`;
+    Prog.stage("validators");
+    $("txMsg").innerHTML = `Transaction <span class="mono">${esc(short(String(hash)))}</span>`;
     const receipt = await state.readClient.waitForTransactionReceipt({ hash, status: "ACCEPTED", interval: 4000, retries: 120 });
     const final = String(receipt?.statusName || receipt?.status_name || "").toUpperCase();
     if (final && final !== "ACCEPTED" && final !== "FINALIZED") throw new Error("Validators did not agree (" + final + "). Nothing changed, please try again.");
@@ -153,13 +213,12 @@ async function write(fn, args, valueWei, label, btn) {
       const why = r0?.result?.payload?.readable || r0?.genvm_result?.stderr || "The contract rejected this action.";
       throw new Error(String(why).split("\n").filter(Boolean).slice(-1)[0].slice(0, 220));
     }
-    t.remove();
+    await Prog.done("Recorded on-chain");
     toast(esc(label) + ": done ✓", "ok");
     await refresh();
     return true;
   } catch (e) {
-    t.remove();
-    toast(esc(label) + " failed: " + esc(e?.shortMessage || e?.message || e), "err", 10000);
+    Prog.fail(String(e?.shortMessage || e?.message || e).slice(0, 260));
     return false;
   } finally {
     state.busy = false;
@@ -213,10 +272,16 @@ function feedCard(f, mine) {
       : `<button class="btn sm primary" data-audit="${esc(f.id)}">Audit now</button>`;
   }
   const flow = mine ? `<div class="flow"><span class="done">Registered</span><span class="${f.activated_at > 0 ? "done" : ""}">Activated</span><span class="${f.owner_verified ? "done" : ""}">Owner verified</span></div>` : "";
-  return `<article class="card feed">
+  const readAt = Number(f.last_audit_at) || Number(f.activated_at) || 0;
+  const ageAtRead = f.last_updated && readAt ? Math.max(0, readAt - Number(f.last_updated)) : null;
+  const ratio = ageAtRead === null ? 0 : ageAtRead / Math.max(1, Number(f.cadence));
+  const meter = ageAtRead === null ? "" : `<div class="meter ${ratio > 1 ? "bad" : ratio > .75 ? "warn" : ""}" title="Age of the data when it was last read"><i style="width:${Math.min(100, Math.round(ratio * 100))}%"></i></div>
+    <div class="mcap"><span>Data was ${esc(dur(ageAtRead))} old when last read</span><span>promise ${esc(dur(f.cadence))}</span></div>`;
+  const accent = f.last_result === "FRESH" ? "s-fresh" : f.last_result === "STALE" ? "s-stale" : f.status === "PENDING" ? "s-pending" : "";
+  return `<article class="card feed ${accent}">
     <h3>${esc(f.name)}</h3>
     <p class="src">${esc(f.id)} · ${esc(host(f.source_url))} · field <code>${esc(f.field)}</code></p>
-    <div class="badges">${flags.join("")}</div>${flow}
+    <div class="badges">${flags.join("")}</div>${flow}${meter}
     <div class="kv">
       <div><span>Promise</span>every ${esc(dur(f.cadence))}</div>
       <div><span>Stake left</span>${esc(gen(f.stake))} of ${esc(gen(f.stake0))} GEN</div>

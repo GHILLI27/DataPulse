@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#060d12">
 <title>DataPulse · Freshness guarantees for public datasets</title>
 <meta name="description" content="Data providers stake GEN on how often their dataset is updated. GenLayer validators check the live source and the contract settles the result.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Cpath d='M3 17h7l3-8 5 15 3-7h8' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
@@ -36,7 +37,8 @@
 
 <section id="tab-feeds" class="tab-page on">
   <div class="hero">
-    <h1>Hold data providers to their update promise.</h1>
+    <svg class="ecg" viewBox="0 0 560 90" aria-hidden="true"><defs><linearGradient id="eg" x1="0" x2="1"><stop offset="0" stop-color="#2dd4bf"/><stop offset="1" stop-color="#38bdf8"/></linearGradient></defs><path d="M0 50h120l16-34 24 62 20-44 14 16h90l16-40 24 72 20-48 14 14h202"/></svg>
+    <h1>Hold data providers to their <em>update promise.</em></h1>
     <p>A provider stakes GEN on a cadence, for example “this dataset changes at least every 7 days”. GenLayer validators read the live source and agree on its timestamp. The contract, not a model, decides if the promise was kept.</p>
     <div class="stats">
       <div><b id="st-active">–</b><span>Active feeds</span></div>
@@ -139,6 +141,23 @@
 </div>
 <div id="detailModal" class="modal" hidden>
   <div class="sheet wide"><div id="detailBody"></div><button id="closeDetail" class="btn">Close</button></div>
+</div>
+<div id="txOverlay" class="overlay" hidden role="dialog" aria-modal="true" aria-live="polite">
+  <div class="txcard">
+    <div id="ringWrap" class="ringwrap wait">
+      <svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="54"/><circle id="ringBar" class="bar" cx="60" cy="60" r="54"/></svg>
+      <div class="ringtext"><b id="ringTime">…</b><span id="ringSub">getting ready</span></div>
+    </div>
+    <h3 id="txTitle"></h3>
+    <ol id="txSteps">
+      <li data-s="fee">Calculating the network fee</li>
+      <li data-s="wallet">Confirm in your wallet</li>
+      <li data-s="validators">Validators are reading the live source</li>
+      <li data-s="done">Result recorded on-chain</li>
+    </ol>
+    <p id="txMsg" class="meta"></p>
+    <button id="txClose" class="btn" hidden>Close</button>
+  </div>
 </div>
 <div id="toasts" aria-live="polite"></div>
 
